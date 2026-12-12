@@ -11,6 +11,7 @@ import 'core/error/failures.dart';
 import 'core/error/global_error_handler.dart';
 import 'core/utils/app_error_messages.dart';
 import 'core/widgets/theme_mode_scope.dart';
+import 'services/onboarding_preferences_service.dart';
 import 'services/theme_preferences_service.dart';
 import 'views/auth/forgot_password_view.dart';
 import 'views/auth/login_view.dart';
@@ -18,6 +19,7 @@ import 'views/auth/register_view.dart';
 import 'views/categories/add_category_view.dart';
 import 'views/home/home_view.dart';
 import 'views/notes/note_list_view.dart';
+import 'views/onboarding/onboarding_view.dart';
 import 'views/settings/settings_view.dart';
 import 'views/widgets/app_bottom_nav.dart';
 
@@ -32,12 +34,14 @@ class MyApp extends StatefulWidget {
   final Future<FirebaseApp> Function()? firebaseInitializer;
   final FirebaseAuth? auth;
   final ThemePreferencesService? themePreferencesService;
+  final OnboardingPreferencesService? onboardingPreferencesService;
 
   const MyApp({
     super.key,
     this.firebaseInitializer,
     this.auth,
     this.themePreferencesService,
+    this.onboardingPreferencesService,
   });
 
   @override
@@ -125,6 +129,7 @@ class _MyAppState extends State<MyApp> {
           home: _AppBootstrap(
             firebaseInitializer: widget.firebaseInitializer,
             auth: widget.auth,
+            onboardingPreferencesService: widget.onboardingPreferencesService,
           ),
           routes: {
             'homepage': (context) => const HomeView(),
@@ -163,10 +168,12 @@ class _MyAppState extends State<MyApp> {
 class _AppBootstrap extends StatefulWidget {
   final Future<FirebaseApp> Function()? firebaseInitializer;
   final FirebaseAuth? auth;
+  final OnboardingPreferencesService? onboardingPreferencesService;
 
   const _AppBootstrap({
     this.firebaseInitializer,
     this.auth,
+    this.onboardingPreferencesService,
   });
 
   @override
@@ -175,11 +182,15 @@ class _AppBootstrap extends StatefulWidget {
 
 class _AppBootstrapState extends State<_AppBootstrap> {
   late Future<FirebaseApp> _firebaseInitialization;
+  late Future<bool> _onboardingStatus;
+  late final OnboardingPreferencesService _onboardingPreferencesService =
+      widget.onboardingPreferencesService ?? OnboardingPreferencesService();
 
   @override
   void initState() {
     super.initState();
     _firebaseInitialization = _initializeFirebase();
+    _onboardingStatus = _onboardingPreferencesService.hasCompletedOnboarding();
   }
 
   Future<FirebaseApp> _initializeFirebase() {
@@ -199,8 +210,33 @@ class _AppBootstrapState extends State<_AppBootstrap> {
     });
   }
 
+  Future<void> _completeOnboarding() async {
+    await _onboardingPreferencesService.completeOnboarding();
+    if (!mounted) return;
+    setState(() {
+      _onboardingStatus = Future<bool>.value(true);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _onboardingStatus,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const _LoadingScaffold(message: 'Preparing app...');
+        }
+
+        if (snapshot.data == false) {
+          return OnboardingView(onComplete: _completeOnboarding);
+        }
+
+        return _buildFirebaseFlow();
+      },
+    );
+  }
+
+  Widget _buildFirebaseFlow() {
     return FutureBuilder<FirebaseApp>(
       future: _firebaseInitialization,
       builder: (context, snapshot) {
