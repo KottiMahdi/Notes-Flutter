@@ -5,6 +5,8 @@ import '../../core/utils/app_error_messages.dart';
 import '../../core/widgets/retry_snack_bar.dart';
 import '../../core/widgets/scrollable_dialog_content.dart';
 import '../../core/widgets/theme_mode_scope.dart';
+import '../../core/error/app_logger.dart';
+import '../../services/app_promotion_service.dart';
 import 'about_view.dart';
 import '../widgets/app_bottom_nav.dart';
 
@@ -25,8 +27,47 @@ class SettingsView extends StatefulWidget {
 class _SettingsViewState extends State<SettingsView> {
   late final AuthController _authController =
       widget.authController ?? AuthController();
+  final AppPromotionService _promotionService = AppPromotionService();
   bool _isSigningOut = false;
   bool _isDeletingAccount = false;
+
+  Future<void> _rateApp() async {
+    try {
+      await _promotionService.rateApp();
+    } catch (error, stackTrace) {
+      AppLogger.error(
+        'Could not open the Play Store.',
+        error: error,
+        stackTrace: stackTrace,
+        name: 'promotion',
+      );
+      if (!mounted) return;
+      showRetrySnackBar(
+        context,
+        message: 'Could not open the Play Store.',
+        onRetry: _rateApp,
+      );
+    }
+  }
+
+  Future<void> _shareApp() async {
+    try {
+      await _promotionService.shareApp();
+    } catch (error, stackTrace) {
+      AppLogger.error(
+        'Could not share the app.',
+        error: error,
+        stackTrace: stackTrace,
+        name: 'promotion',
+      );
+      if (!mounted) return;
+      showRetrySnackBar(
+        context,
+        message: 'Could not open the share menu.',
+        onRetry: _shareApp,
+      );
+    }
+  }
 
   Future<void> _signOut() async {
     if (_isSigningOut || _isDeletingAccount) return;
@@ -240,6 +281,52 @@ class _SettingsViewState extends State<SettingsView> {
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: [
             Text(
+              'Appearance',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: muted.withValues(alpha: isDark ? 0.12 : 0.1),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.06),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Theme Sync',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Follow your device theme or choose one manually.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: muted,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const ThemeModeSelector(),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
               'Account',
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w800,
@@ -281,6 +368,53 @@ class _SettingsViewState extends State<SettingsView> {
                     isBusy: _isDeletingAccount,
                     muted: muted,
                     onTap: busy ? null : _deleteAccount,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Community',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: muted.withValues(alpha: isDark ? 0.12 : 0.1),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.06),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Column(
+                children: [
+                  _AccountOptionTile(
+                    icon: Icons.star_outline_rounded,
+                    color: const Color(0xFFC66A00),
+                    title: 'Rate NoteNest',
+                    subtitle: 'Leave a review on the Play Store',
+                    isBusy: false,
+                    muted: muted,
+                    onTap: _rateApp,
+                  ),
+                  Divider(height: 1, color: muted.withValues(alpha: 0.14)),
+                  _AccountOptionTile(
+                    icon: Icons.share_outlined,
+                    color: const Color(0xFF287A57),
+                    title: 'Share NoteNest',
+                    subtitle: 'Share the app with friends',
+                    isBusy: false,
+                    muted: muted,
+                    onTap: _shareApp,
                   ),
                 ],
               ),

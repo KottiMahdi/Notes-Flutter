@@ -3,10 +3,13 @@ import '../../controllers/auth_controller.dart';
 import '../../controllers/category_controller.dart';
 import '../../models/category_model.dart';
 import '../../core/utils/app_error_messages.dart';
+import '../../core/error/app_logger.dart';
 import '../../core/widgets/retry_snack_bar.dart';
 import '../../core/widgets/error_view.dart';
 import '../../core/widgets/loading_view.dart';
 import '../../core/widgets/theme_mode_scope.dart';
+import '../../services/app_engagement_service.dart';
+import '../../services/app_promotion_service.dart';
 import '../categories/update_category_view.dart';
 import '../notes/note_list_view.dart';
 import '../settings/settings_view.dart';
@@ -23,11 +26,15 @@ import 'home_view_model.dart';
 class HomeView extends StatefulWidget {
   final CategoryController? categoryController;
   final AuthController? authController;
+  final AppEngagementService? appEngagementService;
+  final AppPromotionService? appPromotionService;
 
   const HomeView({
     super.key,
     this.categoryController,
     this.authController,
+    this.appEngagementService,
+    this.appPromotionService,
   });
   @override
   State<HomeView> createState() => _HomeViewState();
@@ -38,6 +45,10 @@ class _HomeViewState extends State<HomeView> {
       widget.categoryController ?? CategoryController();
   late final AuthController _authController =
       widget.authController ?? AuthController();
+  late final AppEngagementService _appEngagementService =
+      widget.appEngagementService ?? AppEngagementService();
+  late final AppPromotionService _appPromotionService =
+      widget.appPromotionService ?? AppPromotionService();
   late final HomeViewModel _viewModel = HomeViewModel(
     categoryController: _categoryController,
     useCache: widget.categoryController == null,
@@ -191,11 +202,74 @@ class _HomeViewState extends State<HomeView> {
     );
   }
 
+  Future<void> _checkRatingPrompt() async {
+    try {
+      if (!await _appEngagementService.shouldPromptForRating() || !mounted) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showRatingPrompt();
+      });
+    } catch (error, stackTrace) {
+      AppLogger.error(
+        'Could not check the rating prompt status.',
+        error: error,
+        stackTrace: stackTrace,
+        name: 'promotion',
+      );
+    }
+  }
+
+  Future<void> _showRatingPrompt() async {
+    final rateNow = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Enjoying NoteNest?'),
+        content: const Text(
+          'If NoteNest has been helpful, would you take a moment to rate it?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Rate app'),
+          ),
+        ],
+      ),
+    );
+    if (rateNow != true || !mounted) return;
+
+    await _openPlayStore();
+  }
+
+  Future<void> _openPlayStore() async {
+    try {
+      await _appPromotionService.rateApp();
+    } catch (error, stackTrace) {
+      AppLogger.error(
+        'Could not open the Play Store from the rating prompt.',
+        error: error,
+        stackTrace: stackTrace,
+        name: 'promotion',
+      );
+      if (!mounted) return;
+      showRetrySnackBar(
+        context,
+        message: 'Could not open the Play Store.',
+        onRetry: _openPlayStore,
+      );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _viewModel.initialize();
     _loadCategories();
+    _checkRatingPrompt();
   }
 
   @override

@@ -52,7 +52,7 @@ class _MyAppState extends State<MyApp> {
   late final ThemePreferencesService _themePreferencesService =
       widget.themePreferencesService ?? ThemePreferencesService();
   final ValueNotifier<ThemeMode> _themeMode =
-      ValueNotifier<ThemeMode>(ThemeMode.light);
+      ValueNotifier<ThemeMode>(ThemeMode.system);
 
   @override
   void initState() {

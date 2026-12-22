@@ -98,7 +98,8 @@ class AboutView extends StatelessWidget {
               _PolicySubsection(
                 title: 'App preferences',
                 paragraphs: [
-                  'NoteNest saves your light or dark theme preference locally '
+                  'NoteNest saves your system, light, or dark theme preference '
+                      'and the first-use date and rating prompt status locally '
                       'on your device.',
                 ],
               ),

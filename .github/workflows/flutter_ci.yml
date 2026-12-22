@@ -121,6 +121,7 @@ jobs:
         run: |
           flutter build appbundle --release \
             --build-number=$((GITHUB_RUN_NUMBER + BUILD_NUMBER_OFFSET)) \
+            --no-tree-shake-icons \
             --obfuscate \
             --split-debug-info=build/symbols
 
