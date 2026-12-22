@@ -45,6 +45,7 @@ app.*.map.json
 # Android signing credentials and private keys
 android/key.properties
 android/app/key.properties
+android/release/*.jks
 *.jks
 *.keystore
 *.p12

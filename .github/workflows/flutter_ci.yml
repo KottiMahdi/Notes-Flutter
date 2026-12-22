@@ -1,72 +1,154 @@
-name: Flutter CI
+name: Flutter CI/CD
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - fix/**
   pull_request:
-    branches: [ main ]
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.35.1"
+  # Keep this above the latest versionCode uploaded to the Play Console.
+  BUILD_NUMBER_OFFSET: 100
+
+concurrency:
+  group: flutter-ci-${{ github.ref }}
+  # Never cancel a release that is mid-deploy.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  build:
+  quality:
+    name: Analyze and test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
-      - name: 📥 Checkout repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: 🛠 Setup Flutter
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.35.1'
-          channel: 'stable'
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
           cache: true
 
-      - name: 📦 Install dependencies
+      - name: Install dependencies
         run: flutter pub get
 
-      - name: 🔍 Analyze project
+      # Uncomment if code generation is added to the project.
+      # - name: Run code generation
+      #   run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Analyze project
         run: flutter analyze
 
-      - name: 🧪 Run tests
+      - name: Run tests
         run: flutter test
 
-      - name: � Check signing secrets
-        id: signing_check
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "has_signing=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_signing=false" >> "$GITHUB_OUTPUT"
-          fi
+  release:
+    name: Build and deploy release
+    needs: quality
 
-      - name: 🔑 Decode release keystore
-        if: steps.signing_check.outputs.has_signing == 'true'
+    # Release only after push to main
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Decode release keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
+          test -n "$ANDROID_KEYSTORE_BASE64"
           mkdir -p android/release
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/release/upload-keystore.jks
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/release/upload-keystore.jks
+          test -s android/release/upload-keystore.jks
 
-      - name: 🏗 Build APK (release)
-        if: steps.signing_check.outputs.has_signing == 'true'
+      - name: Create key.properties
         env:
-          ANDROID_KEYSTORE_FILE: release/upload-keystore.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: flutter build apk --release --no-tree-shake-icons
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
 
-      - name: 🏗 Build APK (debug, no signing secrets configured)
-        if: steps.signing_check.outputs.has_signing != 'true'
-        run: flutter build apk --debug
+          printf 'storePassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD" > android/key.properties
+          printf 'keyPassword=%s\n' "$ANDROID_KEY_PASSWORD" >> android/key.properties
+          printf 'keyAlias=%s\n' "$ANDROID_KEY_ALIAS" >> android/key.properties
+          echo 'storeFile=release/upload-keystore.jks' >> android/key.properties
 
-      - name: 📤 Upload APK
+      - name: Build app bundle
+        run: |
+          flutter build appbundle --release \
+            --build-number=$((GITHUB_RUN_NUMBER + BUILD_NUMBER_OFFSET)) \
+            --no-tree-shake-icons \
+            --obfuscate \
+            --split-debug-info=build/symbols
+
+      - name: Upload app bundle artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-release
-          path: |
-            build/app/outputs/flutter-apk/app-release.apk
-            build/app/outputs/flutter-apk/app-debug.apk
-          if-no-files-found: ignore
+          name: blocknote-release-aab
+          path: build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+      - name: Upload debug symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: blocknote-debug-symbols
+          path: build/symbols
+          if-no-files-found: error
+
+      - name: Deploy to Google Play Closed Testing
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5
+        with:
+          serviceAccountJson: ${{ secrets.SERVICE_ACCOUNT_JSON }}
+          packageName: com.blockNote.app
+          releaseFile: build/app/outputs/bundle/release/app-release.aab
+          track: alpha
+
+      - name: Clean up signing files
+        if: always()
+        run: |
+          rm -f android/key.properties
+          rm -f android/release/upload-keystore.jks

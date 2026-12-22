@@ -6,7 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:notes_management_mobile_application/controllers/auth_controller.dart';
 import 'package:notes_management_mobile_application/controllers/category_controller.dart';
 import 'package:notes_management_mobile_application/controllers/note_controller.dart';
+import 'package:notes_management_mobile_application/core/widgets/theme_mode_scope.dart';
 import 'package:notes_management_mobile_application/models/category_model.dart';
+import 'package:notes_management_mobile_application/services/app_engagement_service.dart';
+import 'package:notes_management_mobile_application/services/app_promotion_service.dart';
 import 'package:notes_management_mobile_application/views/categories/add_category_view.dart';
 import 'package:notes_management_mobile_application/views/categories/update_category_view.dart';
 import 'package:notes_management_mobile_application/views/home/home_view.dart';
@@ -70,6 +73,20 @@ class _TestNoteController extends NoteController {
           ),
           firestore: FakeFirebaseFirestore(),
         );
+}
+
+class _PromptingAppEngagementService extends AppEngagementService {
+  @override
+  Future<bool> shouldPromptForRating({DateTime? now}) async => true;
+}
+
+class _TestAppPromotionService extends AppPromotionService {
+  bool didRateApp = false;
+
+  @override
+  Future<void> rateApp() async {
+    didRateApp = true;
+  }
 }
 
 Widget _wrapWithApp(Widget child) {
@@ -338,6 +355,76 @@ void main() {
       );
       expect(find.text('Categories'), findsOneWidget);
       expect(find.text('Notes'), findsOneWidget);
+    });
+
+    testWidgets('settings view can select system theme mode', (tester) async {
+      final mode = ValueNotifier<ThemeMode>(ThemeMode.system);
+
+      await tester.pumpWidget(
+        ThemeModeScope(
+          notifier: mode,
+          child: _wrapWithApp(
+            SettingsView(
+              authController: _TestAuthController(),
+              onTabSelected: (_, __) {},
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Theme Sync'), findsOneWidget);
+      expect(find.text('System'), findsOneWidget);
+      expect(find.text('Light'), findsOneWidget);
+      expect(find.text('Dark'), findsOneWidget);
+
+      await tester.tap(find.text('Dark'));
+      await tester.pump();
+
+      expect(mode.value, ThemeMode.dark);
+    });
+
+    testWidgets('settings view offers rating and sharing options',
+        (tester) async {
+      await tester.pumpWidget(
+        _wrapWithApp(
+          SettingsView(
+            authController: _TestAuthController(),
+            onTabSelected: (_, __) {},
+          ),
+        ),
+      );
+      await tester.scrollUntilVisible(
+        find.text('Rate NoteNest'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+
+      expect(find.text('Rate NoteNest'), findsOneWidget);
+      expect(find.text('Share NoteNest'), findsOneWidget);
+    });
+
+    testWidgets('home view prompts eligible users once they open home',
+        (tester) async {
+      final promotionService = _TestAppPromotionService();
+      await tester.pumpWidget(
+        _wrapWithApp(
+          HomeView(
+            categoryController: _TestCategoryController(),
+            authController: _TestAuthController(),
+            appEngagementService: _PromptingAppEngagementService(),
+            appPromotionService: promotionService,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Enjoying NoteNest?'), findsOneWidget);
+      expect(find.text('Rate app'), findsOneWidget);
+
+      await tester.tap(find.text('Rate app'));
+      await tester.pumpAndSettle();
+      expect(promotionService.didRateApp, isTrue);
     });
 
     testWidgets('account actions show confirmation dialogs', (tester) async {

@@ -22,7 +22,7 @@ class ThemeModeToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mode = ThemeModeScope.of(context);
-    final isDark = mode.value == ThemeMode.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final colors = Theme.of(context).colorScheme;
 
     return DecoratedBox(
@@ -36,6 +36,48 @@ class ThemeModeToggle extends StatelessWidget {
         onPressed: () => mode.value = isDark ? ThemeMode.light : ThemeMode.dark,
         icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode),
       ),
+    );
+  }
+}
+
+class ThemeModeSelector extends StatelessWidget {
+  const ThemeModeSelector({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final mode = ThemeModeScope.of(context);
+
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: mode,
+      builder: (context, selectedMode, child) {
+        return SegmentedButton<ThemeMode>(
+          segments: const [
+            ButtonSegment(
+              value: ThemeMode.system,
+              label: Text(
+                'System',
+                style: TextStyle(fontSize: 11),
+              ),
+              icon: Icon(Icons.brightness_auto_outlined),
+            ),
+            ButtonSegment(
+              value: ThemeMode.light,
+              label: Text('Light'),
+              icon: Icon(Icons.light_mode_outlined),
+            ),
+            ButtonSegment(
+              value: ThemeMode.dark,
+              label: Text('Dark'),
+              icon: Icon(Icons.dark_mode_outlined),
+            ),
+          ],
+          selected: {selectedMode},
+          showSelectedIcon: false,
+          onSelectionChanged: (selection) {
+            mode.value = selection.single;
+          },
+        );
+      },
     );
   }
 }
